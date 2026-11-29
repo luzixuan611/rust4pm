@@ -72,6 +72,26 @@ fn compute_fine_grained_score(
 // ============================================================
 */
 
+fn format_duration(seconds: i64) -> String {
+    let sign = if seconds < 0 { "-" } else { "" };
+    let absolute = seconds.abs();
+
+    let days = absolute / 86_400;
+    let hours = (absolute % 86_400) / 3_600;
+    let minutes = (absolute % 3_600) / 60;
+    let remaining_seconds = absolute % 60;
+
+    if days > 0 {
+        format!("{sign}{days}d {hours}h {minutes}m")
+    } else if hours > 0 {
+        format!("{sign}{hours}h {minutes}m")
+    } else if minutes > 0 {
+        format!("{sign}{minutes}m {remaining_seconds}s")
+    } else {
+        format!("{sign}{remaining_seconds}s")
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let base_path: Option<String> = env::args().nth(1);
     let path: PathBuf = match base_path {
@@ -105,7 +125,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut writer = BufWriter::new(csv_file);
     writeln!(
         writer,
-        "dataset,noise,from_event,to_event,arc_type,counts,label,time_lower_bound_seconds,time_upper_bound_seconds,std_score,object_score,combined_candidate_object_score,combined_candidate_temporal_score,combined_score"
+        "dataset,noise,from_event,to_event,arc_type,counts,label,time_lower_bound_seconds,time_upper_bound_seconds,time_lower_bound_readable,time_upper_bound_readable,std_score,object_score,combined_candidate_object_score,combined_candidate_temporal_score,combined_score"
     )?;
 
     for (name, log_path) in event_logs {
@@ -171,16 +191,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
                 let (lower_bound_seconds, upper_bound_seconds) = match &interval {
                     Some(interval) => (
-                        interval
-                            .min_duration
-                            .map(|duration| duration.num_seconds().to_string())
-                            .unwrap_or_default(),
-                        interval
-                            .max_duration
-                            .map(|duration| duration.num_seconds().to_string())
-                            .unwrap_or_default(),
+                        interval.min_duration.map(|duration| duration.num_seconds()),
+                        interval.max_duration.map(|duration| duration.num_seconds()),
                     ),
-                    None => (String::new(), String::new()),
+                    None => (None, None),
                 };
 
                 let scores = evaluate_arc_score_components(
@@ -214,9 +228,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let arc_type = format!("{:?}", &rule.arc_type);
                 let counts = format!("{:?}", &rule.counts);
                 let label = format!("{:?}", &rule.label).replace('"', "\"\"");
+                let lower_bound_seconds_csv = lower_bound_seconds
+                    .map(|seconds| seconds.to_string())
+                    .unwrap_or_default();
+                let upper_bound_seconds_csv = upper_bound_seconds
+                    .map(|seconds| seconds.to_string())
+                    .unwrap_or_default();
+                let lower_bound_readable =
+                    lower_bound_seconds.map(format_duration).unwrap_or_default();
+                let upper_bound_readable =
+                    upper_bound_seconds.map(format_duration).unwrap_or_default();
                 writeln!(
                     writer,
-                    "{},{},{},{},\"{}\",\"{}\",\"{}\",{},{},{:.4},{:.4},{:.4},{:.4},{:.4}",
+                    "{},{},{},{},\"{}\",\"{}\",\"{}\",{},{},\"{}\",\"{}\",{:.4},{:.4},{:.4},{:.4},{:.4}",
                     name,
                     noise,
                     from_act,
@@ -224,8 +248,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     arc_type,
                     counts,
                     label,
-                    lower_bound_seconds,
-                    upper_bound_seconds,
+                    lower_bound_seconds_csv,
+                    upper_bound_seconds_csv,
+                    lower_bound_readable,
+                    upper_bound_readable,
                     std_score,
                     scores.object_score,
                     scores.combined_candidate_object_score,
